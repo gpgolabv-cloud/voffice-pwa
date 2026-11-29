@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="kn">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#0078d4">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="vOffice">
+  <title>vOffice Secure Portal</title>
+  <link rel="manifest" href="./manifest.json">
+  <style>
+    * { box-sizing: border-box; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+    body, html { margin: 0; padding: 0; width: 100%; height: 100%; background: #eef2f7; }
+    #share-banner {
+      display: none;
+      background: #e8f5e9;
+      border-bottom: 2px solid #2e7d32;
+      padding: 10px 12px;
+      color: #1b5e20;
+      font-size: 9.5pt;
+    }
+    #share-files-list { margin: 6px 0; padding-left: 18px; }
+    .share-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+    .share-btn {
+      background: #0078d4;
+      color: #fff;
+      border: none;
+      padding: 6px 10px;
+      border-radius: 4px;
+      font-size: 9pt;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-block;
+    }
+    .share-btn.clear { background: #c62828; }
+    #portal-frame {
+      width: 100%;
+      height: 100%;
+      border: none;
+      display: block;
+    }
+    body.has-shared #portal-frame {
+      height: calc(100% - 145px);
+    }
+  </style>
+</head>
+<body>
+  <div id="share-banner">
+    <strong>📥 ಶೇರ್ ಆದ ಮಾಹಿತಿ / ಫೈಲ್‌ಗಳು:</strong>
+    <div id="share-text-box" style="margin-top:4px; font-weight:600;"></div>
+    <ul id="share-files-list"></ul>
+    <div class="share-actions">
+      <button type="button" class="share-btn" onclick="copyShareText()">📋 ಟೆಕ್ಸ್ಟ್ ಕಾಪಿ ಮಾಡಿ</button>
+      <button type="button" class="share-btn clear" onclick="clearSharedData()">✖ ಕ್ಲಿಯರ್ ಮಾಡಿ</button>
+    </div>
+  </div>
+
+  <iframe id="portal-frame" allow="camera; microphone; geolocation; clipboard-read; clipboard-write"></iframe>
+
+  <script>
+    // ನಿಮ್ಮ Google Apps Script Web App ಲಿಂಕ್ ಅನ್ನು ಕೆಳಗಿನ ಜಾಗದಲ್ಲಿ ಹಾಕಿ:
+    const APPS_SCRIPT_URL = "YOUR_APPS_SCRIPT_WEB_APP_URL";
+    const SHARE_CACHE = "voffice-share-cache-v1";
+    let latestShareText = "";
+
+    document.getElementById("portal-frame").src = APPS_SCRIPT_URL;
+
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./sw.js", { scope: "./" }).catch(() => {});
+      });
+    }
+
+    async function loadSharedPayload() {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("shared") !== "1" || !("caches" in window)) return;
+
+      try {
+        const cache = await caches.open(SHARE_CACHE);
+        const metaRes = await cache.match("/shared-meta.json");
+        if (!metaRes) return;
+
+        const meta = await metaRes.json();
+        latestShareText = [meta.title, meta.text, meta.url].filter(Boolean).join(" ").trim();
+
+        const banner = document.getElementById("share-banner");
+        const textBox = document.getElementById("share-text-box");
+        const listEl = document.getElementById("share-files-list");
+        listEl.innerHTML = "";
+
+        if (latestShareText) {
+          textBox.textContent = latestShareText;
+        } else {
+          textBox.textContent = "";
+        }
+
+        if (meta.files && meta.files.length > 0) {
+          for (let i = 0; i < meta.files.length; i++) {
+            const f = meta.files[i];
+            const fRes = await cache.match(f.key);
+            if (fRes) {
+              const blob = await fRes.blob();
+              const blobUrl = URL.createObjectURL(blob);
+              const li = document.createElement("li");
+              const link = document.createElement("a");
+              link.href = blobUrl;
+              link.download = f.name;
+              link.textContent = f.name + " (ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ)";
+              li.appendChild(link);
+              listEl.appendChild(li);
+            }
+          }
+        }
+
+        if (latestShareText || (meta.files && meta.files.length > 0)) {
+          banner.style.display = "block";
+          document.body.classList.add("has-shared");
+        }
+      } catch (e) {
+        // Ignore cache read error
+      }
+    }
+
+    function copyShareText() {
+      if (!latestShareText) return;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(latestShareText).then(() => alert("ಕಾಪಿ ಮಾಡಲಾಗಿದೆ!"));
+      }
+    }
+
+    async function clearSharedData() {
+      if ("caches" in window) {
+        const cache = await caches.open(SHARE_CACHE);
+        const keys = await cache.keys();
+        for (const req of keys) {
+          await cache.delete(req);
+        }
+      }
+      document.getElementById("share-banner").style.display = "none";
+      document.body.classList.remove("has-shared");
+      window.history.replaceState({}, document.title, "./");
+    }
+
+    loadSharedPayload();
+  </script>
+</body>
+</html>
